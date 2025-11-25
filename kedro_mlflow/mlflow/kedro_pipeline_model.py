@@ -297,6 +297,12 @@ class KedroPipelineModel(PythonModel):
         runtime_catalog = deepcopy(self.loaded_catalog)
         runtime_catalog[self.input_name].save(model_input)
 
+        hook_manager.hook.before_pipeline_run(
+            run_params=self.run_params,
+            pipeline=self.pipeline,
+            catalog=self.loaded_catalog,
+        )
+
         run_output = runner.run(
             pipeline=self.pipeline,
             catalog=runtime_catalog,
@@ -320,6 +326,16 @@ class KedroPipelineModel(PythonModel):
         hook_manager = _create_hook_manager()
         for hook in self.hooks:
             hook_manager.register(hook())
+        # TODO: decide what to do about catalog_created and context_created
+        # whether to mock up or placehold missing values or skip the hook calls
+        # hook_manager.hook.after_catalog_created(
+        #     catalog = self.loaded_catalog,
+        #     conf_catalog = {},
+        #     conf_creds = {},
+        #     feed_dict = {},
+        #     save_version = "",
+        #     load_versions = {},
+        # )
 
         hook_manager.hook.after_context_created(
             context=KedroMockContext(
@@ -332,8 +348,6 @@ class KedroPipelineModel(PythonModel):
             )
         )
         return hook_manager
-        # TODO: decide what to do about catalog_created and context_created
-        # whether to mock up or placehold missing values or skip the hook calls
 
 
 class KedroPipelineModelError(Exception):
