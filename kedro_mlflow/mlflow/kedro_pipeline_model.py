@@ -12,22 +12,9 @@ from kedro.pipeline import Pipeline
 from kedro.runner import AbstractRunner, SequentialRunner
 from kedro.utils import load_obj
 from kedro_datasets.pickle import PickleDataset
-from mlflow.pyfunc import PythonModel
+from mlflow.pyfunc.model import PythonModel
 
-from typing import Any
 from kedro_mlflow.pipeline.pipeline_ml import PipelineML
-from kedro.framework.context import KedroContext
-from unittest.mock import MagicMock
-
-
-class KedroMockContext(KedroContext):
-    @property
-    def catalog(self):
-        return self.catalog
-
-    @property
-    def params(self) -> dict[str, Any]:
-        return {}
 
 
 class KedroPipelineModel(PythonModel):
@@ -99,7 +86,8 @@ class KedroPipelineModel(PythonModel):
         # TODO: we need to use the runner's default dataset in case of multithreading
         self.loaded_catalog = DataCatalog(
             datasets={
-                name: MemoryDataset(copy_mode=copy_mode, metadata=(catalog._datasets[name].metadata if name in catalog._datasets else None))
+                name: MemoryDataset(copy_mode=copy_mode, metadata=(catalog._datasets[name].metadata
+                                                                   if name in catalog._datasets else None))
                 for name, copy_mode in self.copy_mode.items()
             }
         )
@@ -319,6 +307,8 @@ class KedroPipelineModel(PythonModel):
             hook_manager.register(hook())
 
         return hook_manager
+        # TODO: decide what to do about catalog_created and context_created
+        # whether to mock up or placehold missing values or skip the hook calls
 
 
 class KedroPipelineModelError(Exception):
