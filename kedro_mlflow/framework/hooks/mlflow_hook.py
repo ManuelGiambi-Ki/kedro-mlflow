@@ -399,6 +399,8 @@ class MlflowHook:
                 for dataset in pipeline.datasets():
                     catalog.exists(dataset)
 
+                hooks = pipeline.hooks # TODO
+
                 with TemporaryDirectory() as tmp_dir:
                     # This will be removed at the end of the context manager,
                     # but we need to log in mlflow before moving the folder
@@ -406,7 +408,8 @@ class MlflowHook:
                         pipeline=pipeline.inference,
                         catalog=catalog,
                         input_name=pipeline.input_name,
-                        **pipeline.kpm_kwargs,
+                        hooks=pipeline.hooks,
+                        **pipeline.kpm_kwargs
                     )
                     artifacts = kedro_pipeline_model.extract_pipeline_artifacts(
                         parameters_saving_folder=Path(tmp_dir)

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from kedro.framework.hooks import _create_hook_manager
+from kedro import __version__
 from kedro.io import DataCatalog, MemoryDataset
 from kedro.pipeline import Pipeline
 from kedro.runner import AbstractRunner, SequentialRunner
@@ -13,7 +14,20 @@ from kedro.utils import load_obj
 from kedro_datasets.pickle import PickleDataset
 from mlflow.pyfunc import PythonModel
 
+from typing import Any
 from kedro_mlflow.pipeline.pipeline_ml import PipelineML
+from kedro.framework.context import KedroContext
+from unittest.mock import MagicMock
+
+
+class KedroMockContext(KedroContext):
+    @property
+    def catalog(self):
+        return self.catalog
+
+    @property
+    def params(self) -> dict[str, Any]:
+        return {}
 
 
 class KedroPipelineModel(PythonModel):
@@ -24,6 +38,7 @@ class KedroPipelineModel(PythonModel):
         input_name: str,
         runner: Optional[AbstractRunner] = None,
         copy_mode: Optional[Union[dict[str, str], str]] = "assign",
+        hooks: Optional[list] = None
     ):
         """[summary]
 
@@ -54,6 +69,7 @@ class KedroPipelineModel(PythonModel):
         self.pipeline = (
             pipeline.inference if isinstance(pipeline, PipelineML) else pipeline
         )
+        self.hooks = hooks or []
         self.input_name = input_name
         self.initial_catalog = self._extract_pipeline_catalog(catalog)
 
@@ -66,11 +82,24 @@ class KedroPipelineModel(PythonModel):
         self.output_name = list(self.pipeline.outputs())[0]
         self.runner = runner or SequentialRunner()
         self.copy_mode = copy_mode or {}
+        self.run_params = {
+            "project_path": Path.cwd().as_posix(),
+            "env": "serving",
+            "kedro_version": str(__version__),
+            "tags": [],
+            "from_nodes": [],
+            "to_nodes": [],
+            "node_names": [],
+            "from_inputs": [],
+            "load_versions": [],
+            "pipeline_name": "serving",
+            "extra_params": {},
+        }
         # copy mode has been converted because it is a property
         # TODO: we need to use the runner's default dataset in case of multithreading
         self.loaded_catalog = DataCatalog(
             datasets={
-                name: MemoryDataset(copy_mode=copy_mode)
+                name: MemoryDataset(copy_mode=copy_mode, metadata=(catalog._datasets[name].metadata if name in catalog._datasets else None))
                 for name, copy_mode in self.copy_mode.items()
             }
         )
@@ -181,7 +210,7 @@ class KedroPipelineModel(PythonModel):
         # but we rely on a mlflow function for saving, and it is unaware of kedro
         # pipeline structure
         mlflow_artifacts_keys = set(context.artifacts.keys())
-        kedro_artifacts_keys = set(self.pipeline.inputs() - {self.input_name})
+        kedro_artifacts_keys = set((self.pipeline.inputs() - {self.input_name}))
         if mlflow_artifacts_keys != kedro_artifacts_keys:
             in_artifacts_but_not_inference = (
                 mlflow_artifacts_keys - kedro_artifacts_keys
@@ -271,11 +300,25 @@ class KedroPipelineModel(PythonModel):
             hook_manager=hook_manager,
         )
 
+        hook_manager.hook.after_pipeline_run(
+            run_params=self.run_params,
+            run_result = run_output,
+            pipeline=self.pipeline,
+            catalog=self.loaded_catalog,
+        )
+
         # unpack the result to avoid messing the json
         # file with the name of the Kedro dataset
         unpacked_output = run_output[self.output_name].load()
 
         return unpacked_output
+
+    def _init_hooks(self):
+        hook_manager = _create_hook_manager()
+        for hook in self.hooks:
+            hook_manager.register(hook())
+
+        return hook_manager
 
 
 class KedroPipelineModelError(Exception):
